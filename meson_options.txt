@@ -1,0 +1,6 @@
+
+option('plugindir', type: 'string', value: '',
+	description: 'Install dir for plugin .so; empty = auto (WAYFIRE_PLUGIN_PATH or pkgconfig)')
+
+option('metadatadir', type: 'string', value: '',
+	description: 'Metadata xml install dir; empty = auto (root: from wayfire.pc, user: XDG_DATA_HOME)')

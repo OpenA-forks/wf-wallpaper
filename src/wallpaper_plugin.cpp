@@ -1,0 +1,121 @@
+// wayfire_wallpaper.cpp
+
+#define WAYFIRE_PLUGIN
+
+#include "wallpaper_def.hpp"
+#include "wallpaper_node.hpp"
+#include "wallpaper_image.hpp"
+#include "wallpaper_config.hpp"
+
+
+class wf::wallpaper::plugin_t : public wf::per_output_plugin_instance_t
+{
+	std::vector  <config_t> _cfgs; // list of user workspace configs
+	std::shared_ptr<node_t> _node; // second owner: the stage — the first
+	wf::wl_timer<false>     _timr; // slideshow timer
+	// callback handlers
+	wf::signal::connection_t<wf::workspace_changed_signal> on_ws_changed;
+	wf::signal::connection_t<wf::reload_config_signal>     on_reload;
+	// default config stub
+	config_t _default;
+public:
+
+	plugin_t() : _default("") {}
+
+	void init() override {
+		_node = std::make_shared<node_t>(output);
+
+		wf::scene::readd_front(
+			output->node_for_layer(wf::scene::layer::BACKGROUND), _node);
+
+		on_reload     = [this](auto) { reload_config(); };
+		on_ws_changed = [this](auto) { apply_ws_style(); };
+
+		reload_config();
+
+		output->wset()->connect(&on_ws_changed);
+		wf::get_core().connect(&on_reload);
+	}
+	void fini() override {
+		wf::scene::remove_child(_node);
+		_node = nullptr;
+	}
+	int workspace_count() const {
+		auto grid = output->wset()->get_workspace_grid_size();
+		return grid.width * grid.height;
+	}
+	int current_index() const {
+		auto ws   = output->wset()->get_current_workspace();
+		auto grid = output->wset()->get_workspace_grid_size();
+		return ws.x + grid.width * ws.y;
+	}
+
+private:
+	void reload_config()
+	{ // Slideshow timers are tied to configs — we disable them before recreation.
+		_timr.disconnect();
+		_cfgs.clear();
+
+		auto &config = wf::get_core().config;
+		// 1. Recreate the list of sections from scratch:
+		// value snapshots must capture file edits;
+		// incremental tracking is counterproductive here
+		for(auto &sec : config.get_all_sections()) {
+			auto name = sec->get_name();
+			if (name.compare(0, 10, "wallpaper:") == 0) {
+				auto &conf = _cfgs.emplace_back(name);
+				conf.read_specificitys();
+			}
+		}
+		// 2. Order: specific entries first, with wildcards acting as a fallback;
+		// `stable_sort` preserves the order of sections when specificity is equal,
+		// ensuring that the choice of table owner is deterministic.
+		std::stable_sort(_cfgs.begin(), _cfgs.end(), [](auto &a, auto &b) {
+			return a.specificity() > b.specificity();
+		});
+		// 3. Finish: reading the images list and styling from the config.
+		for(auto &conf : _cfgs) {
+			conf.read_appearance();
+		}
+		// 4. Slideshow start timestamp: one per section; all its tables are synchronized
+		auto now = std::chrono::steady_clock::now();
+		for(auto &conf : _cfgs) {
+			conf.set_time(now);
+		}
+		apply_ws_style(now);
+	}
+	// The style (color/scale) is tied to the current workspace configuration.
+	void apply_ws_style(std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now())
+	{
+		_timr.disconnect();
+
+		auto &conf = config_for(current_index());
+		_node->set_color_and_fill(conf.get_color(), conf.get_sizing(), conf.get_fade());
+
+		bool shown = false;
+		for (int i = 0; i < conf.imgs_count(); i++)
+		{
+			if (auto img = image_t::load(conf.img_at(t))) {
+				_node->next_frame(std::move(img));
+				shown = true;
+				break;
+			}
+			conf.skip_image(); // frame unavailable — phase shifting, trying the next one
+		}
+		if (!shown)
+			_node->drop_frame(); // the entire gallery is unavailable — bg color
+
+		if (auto rem = conf.time_to_next())
+			_timr.set_timeout((uint32_t)rem * 1000, [this] { apply_ws_style(); });
+	}
+	auto config_for(int idx) -> config_t& {
+		for (auto &conf : _cfgs) { // the list is already sorted by specificity
+			if (conf.matches_output(output->to_string()) &&
+				conf.matches_workspace(idx))
+				return conf;
+		}
+		return _default;
+	}
+};
+
+DECLARE_WAYFIRE_PLUGIN(wf::per_output_plugin_t<wf::wallpaper::plugin_t>);
