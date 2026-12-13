@@ -47,7 +47,7 @@ outputs = HDMI-0                 # for all workspaces in this output
 interval = 180                   # 3 minutes update interval
 ```
 ## Building & testing
-Tested on **Debian 13 Trixie** with `wayfire-0.9.0` and `libjpeg62`
+Dependencies:
 ```
 sudo apt install pkg-config wayfire-dev libjpeg-dev
 ```
