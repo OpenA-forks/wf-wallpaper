@@ -20,7 +20,6 @@ RAM:
 
 VRAM:
 * one texture (maximum two for fading effect) per output at the time.
-* low-cost wallpaper switching if using images with identical size and color space.
 
 ## Configuration
 
@@ -31,14 +30,14 @@ You have to create sections named `wallpaper:namespace`:
 ```
 plugins = wallpaper ...
 
-[wallpaper:darkblue]
-color = 0.0 0.0 0.545 1.0
-path = /path/to/wallpapers/image1.png
+[wallpaper:green]
+color = \#1faa4dff                # bg fill (hex format) + transparent image
+path = /path/to/wallpapers/logo.png
 workspaces = 1,3
 
 [wallpaper:navy]
-color = 0.0 0.0 0.502 1.0
-path = /path/to/wallpapers/image2.png
+color = 0.0 0.0 0.502 1.0        # bg fill (float format) + transparent image
+path = /path/to/wallpapers/image.png
 workspaces = 2,4                 # only for 2 workspaces on all outputs
 
 [wallpaper:slideshow]
@@ -51,6 +50,16 @@ Dependencies:
 ```
 sudo apt install pkg-config wayfire-dev libjpeg-dev
 ```
+Alternative way:
+```
+git clone --recursive https://github.com/WayfireWM/wayfire -b v0.10.1
+cd wayfire/
+meson setup build --prefix=/opt/wayfire10_1 -Duse_system_wlroots=disabled -Duse_system_wfconfig=disabled -Dbuildtype=release
+ninja -C build install
+```
+before building a plugin remove `wayfire-dev` package and add to environment:
+`export PKG_CONFIG_PATH=/opt/wayfire10_1/lib/x86_64-linux-gnu/pkgconfig:$PKG_CONFIG_PATH`
+
 Prepare project:
 ```
 cd /path/to/wf-wallpaper
