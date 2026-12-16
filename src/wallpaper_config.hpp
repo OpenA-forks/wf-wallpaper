@@ -66,7 +66,7 @@ public:
 			ext == ".bmp"
 		) {
 			img_list.push_back(f);
-		} else
+		} else if (f != "")
 			LOGE("[", _name, "] unsupported file: ", f);
 	}
 	/** 2 — a specific workspace on a specific output,

@@ -26,10 +26,9 @@ public:
 	image_t(std::vector<uint8_t> pix, uint32_t w, uint32_t h, uint8_t bpp) :
 		_pixels(std::move(pix)), _iw(w), _ih(h), _bpp(bpp)
 	{}
-	int width    () const { return _iw; }
-	int height   () const { return _ih; }
-	int bPerPixel() const { return _bpp; }
-	int rowStride() const { return _iw * _bpp; }
+	uint32_t width   () const { return _iw; }
+	uint32_t height  () const { return _ih; }
+	uint8_t bPerPixel() const { return _bpp; }
 
 	const uint8_t *pixels() const { return _pixels.data(); }
 

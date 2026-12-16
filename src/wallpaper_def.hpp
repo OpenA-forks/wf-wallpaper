@@ -17,7 +17,7 @@
 #include <wayfire/option-wrapper.hpp>
 #include <wayfire/util/duration.hpp>
 #include <wayfire/util/log.hpp>
-#include <wayfire/plugins/common/simple-texture.hpp>
+#include <wayfire/config/config-manager.hpp>
 
 #ifdef HAVE_CONFIG_H
 #include "config.h"

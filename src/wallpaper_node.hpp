@@ -70,21 +70,21 @@ public:
 		if (_fade.running())
 			_timer.set_timeout(16, [this] { fade_loop(); });
 	}
-	void render_frame(const wf::render_target_t& fb, const wf::region_t& region)
+	void render_frame(const wf::scene::render_instruction_t &inst)
 	{
-		OpenGL::render_begin(fb);
-		for (const auto& box : region) {
-			fb.logic_scissor(wlr_box_from_pixman_box(box));
-			// Background at all times: there might be no frame,
-			// and the image may have transparency or may not cover the entire area when in 'fit' mode
-			OpenGL::render_rectangle(fb.geometry, _color,
-				fb.get_orthographic_projection());
-			// get fade to alpha steps
-			double t = _fade.running() ? _fade.progress() : 1.0;
-			if (_prev) _prev->draw(fb, _fill, 1.0 - t);
-			if (_cur)  _cur ->draw(fb, _fill, t);
-		}
-		OpenGL::render_end();
+		auto& at = inst.target;
+		auto reg = inst.damage;
+		auto fbx = at.geometry;
+
+		inst.pass->add_rect(_color, at, get_bounding_box(), reg);
+
+		double t = _fade.running() ? _fade.progress() : 1.0;
+		// not loaded, download failed, or invisible — do not draw anything
+		if (_prev && _prev->is_visible() && t < 1.0)
+			inst.pass->add_texture(_prev->texture(), at, _prev->box_sizing(fbx,_fill), reg, 1.0 - t);
+
+		if (_cur && _cur->is_visible() && t > 0.0)
+			inst.pass->add_texture(_cur->texture(), at, _cur->box_sizing(fbx,_fill), reg, t);
 	}
 
 private:
@@ -94,8 +94,8 @@ private:
 	public: using simple_render_instance_t<node_t>::simple_render_instance_t;
 
 		// The only point where the renderer instance goes
-		void render(const wf::render_target_t& target, const wf::region_t& region) override {
-			self->render_frame(target, region);
+		void render(const wf::scene::render_instruction_t &inst) override {
+			self->render_frame(inst);
 		};
 	};
 };

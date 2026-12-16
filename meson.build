@@ -6,7 +6,8 @@ project('wf-wallpaper', 'cpp',
 
 cc = meson.get_compiler('cpp')
 
-wayfire = dependency('wayfire', version: '>=0.9.0')
+wayfire = dependency('wayfire', version: '>=0.10.0')
+wlroots = dependency('wlroots-0.19')
 libjpeg = dependency('libjpeg', required: true)
 
 src_list = ['src/wallpaper_plugin.cpp', 'src/lodepng/lodepng.cpp']
@@ -52,7 +53,7 @@ summary({
 
 plugin_wallpaper = shared_module('wallpaper',
 	src_list,
-	dependencies: [wayfire, libjpeg],
+	dependencies: [wayfire, wlroots, libjpeg],
 	include_directories: include_directories('.'),
 	install: true,
 	install_dir: plugdir)

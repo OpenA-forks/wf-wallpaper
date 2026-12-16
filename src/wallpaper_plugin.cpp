@@ -56,7 +56,7 @@ private:
 		_timr.disconnect();
 		_cfgs.clear();
 
-		auto &config = wf::get_core().config;
+		auto &config = *wf::get_core().config;
 		// 1. Recreate the list of sections from scratch:
 		// value snapshots must capture file edits;
 		// incremental tracking is counterproductive here
