@@ -21,16 +21,17 @@ class wf::wallpaper::image_t
 	static inline std::unordered_map<std::string, std::weak_ptr<image_t>> _cache;
 
 	std::vector<uint8_t> _pixels;
-	struct { uint32_t _iw:24, _r:8, _ih:24, _bpp:8; };
+	struct { uint32_t _iw:24, _r:8, _ih:24, _fmt:8; };
 public:
-	image_t(std::vector<uint8_t> pix, uint32_t w, uint32_t h, uint8_t bpp) :
-		_pixels(std::move(pix)), _iw(w), _ih(h), _bpp(bpp)
-	{}
-	uint32_t width   () const { return _iw; }
-	uint32_t height  () const { return _ih; }
-	uint8_t bPerPixel() const { return _bpp; }
+	enum format { RGBA_8, BGRA_8 };
 
-	const uint8_t *pixels() const { return _pixels.data(); }
+	image_t(std::vector<uint8_t> pix, uint32_t w, uint32_t h, enum format fmt = RGBA_8) :
+		_pixels(std::move(pix)), _iw(w), _r(0), _ih(h), _fmt(fmt)
+	{}
+	auto width () const { return _iw; }
+	auto height() const { return _ih; }
+	auto format() const { return (enum format)_fmt; }
+	auto pixels() const { return _pixels.data(); }
 
 	static auto load(const std::string &path) -> std::shared_ptr<image_t>
 	{
@@ -98,8 +99,7 @@ public:
 			 return png_decode(buf);
 
 			if (buf[0] == 'B' &&
-				buf[1] == 'M' &&
-				buf[2] == 'P')
+				buf[1] == 'M')
 			 return png_decode(buf, true);
 		}
 		return nullptr;
@@ -108,11 +108,12 @@ public:
 	static auto png_decode(const std::vector<uint8_t> &src, bool raw_bmp = false) -> std::shared_ptr<image_t>
 	{
 		std::vector<uint8_t> pix;
-		uint32_t w = 0, h = 0, bpp = 4;
+		uint32_t w = 0, h = 0, off = 0, bpp = 0;
+		enum format fmt = RGBA_8;
 
 		if (raw_bmp) {
 			// where the pixel data starts
-			uint32_t offset = src[10] | ((uint32_t)src[11] << 8);
+			off = (src[10] | ((uint32_t)src[11] << 8)) | ((uint32_t)src[12] << 16) | ((uint32_t)src[13] << 24);
 			// read width and height from BMP header
 			w = (src[18] | ((uint32_t)src[19] << 8)) | ((uint32_t)src[20] << 16) | ((uint32_t)src[21] << 24);
 			h = (src[22] | ((uint32_t)src[23] << 8)) | ((uint32_t)src[24] << 16) | ((uint32_t)src[25] << 24);
@@ -121,37 +122,45 @@ public:
 			bool top_down = h & 0x80000000;
 			if ( top_down ) h = 0 - h;
 			// read bit per pixel and perform to bytes per pixel
-			bpp = src[28] / 8;
-			if (bpp < 3 || bpp > 4) {
+			if (src[28] == 32) bpp = 4; else
+			if (src[28] == 24) bpp = 3; else {
 				LOGE("[wallpaper/image] only 24/32-bit color BMPs are supported.");
 				return nullptr;
-			}
+			};
 			// The amount of scanline bytes is width of image times channels
-			uint32_t row_stride = ((w * bpp + 3) / 4) * 4;
-			uint32_t bytes_size = w * bpp * h;
-			if (src.size() < (bytes_size + offset)) {
+			uint32_t row_stride = ((w * bpp + 3) / 4) * 4; // step through the source (with padding)
+			uint32_t dst_stride = w * 4;
+			uint32_t bytes_size = dst_stride * h;
+			if (src.size() < (row_stride * h + off)) {
 				LOGE("[wallpaper/image] BMP header data is corrupt");
 				return nullptr;
 			}
 			pix.resize(bytes_size);
-			// There are 3 differences between BMP and the raw image buffer:
-			// - it's upside down
-			// - it's in BGR instead of RGB format (or BRGA instead of RGBA)
-			for(uint32_t dst = 0; bytes_size > dst; dst += bpp) {
-				uint32_t col = dst % row_stride;
-				uint32_t row = dst / row_stride;
-				uint32_t pos = col + row_stride * (top_down ? row : (h - 1 - row)) + offset;
-				pix[dst+0] = src[pos+2]; // R
-				pix[dst+1] = src[pos+1]; // G
-				pix[dst+2] = src[pos+0]; // B
-				if (bpp == 4)
-					pix[dst+3] = src[pos+3]; // A
+			if (bpp == 4) {
+				// rows are already B,G,R,A: copy line by line with vertical flip,
+				fmt = BGRA_8; // keep native order — texture will use DRM_FORMAT_ARGB8888
+				for(uint32_t row = 0; row < h; row++) {
+					uint32_t pos = top_down ? row : (h - 1 - row);
+					memcpy(pix.data() + (dst_stride * row), 
+					        src.data() + (row_stride * pos + off), dst_stride);
+				}
+			} else {
+				// 24-bit: rows need padding-strip and channel conversion — pixel loop
+				for(uint32_t dst = 0; bytes_size > dst; dst += 4) {
+					uint32_t col = dst % dst_stride;
+					uint32_t row = dst / dst_stride;
+					uint32_t pos = off + row_stride * (top_down ? row : (h - 1 - row)) + (col / 4) * bpp;
+					pix[dst+0] = src[pos+2]; // R
+					pix[dst+1] = src[pos+1]; // G
+					pix[dst+2] = src[pos+0]; // B
+					pix[dst+3] = 0xFF;       // A
+				}
 			}
 		} else if (auto e = lodepng::decode(pix, w, h, src)) {
 			LOGE("[wallpaper/image] ", lodepng_error_text(e));
 			return nullptr;
 		}
-		return std::shared_ptr<image_t>(new image_t(std::move(pix), w, h, bpp));
+		return std::shared_ptr<image_t>(new image_t(std::move(pix), w, h, fmt));
 	}
 
 	static auto jpg_decode(const std::vector<uint8_t> &src) -> std::shared_ptr<image_t>
@@ -174,18 +183,18 @@ public:
 		// this sets default decompress params,
 		// then read from img header e.g. colorspace, w/h etc
 		jpeg_read_header(&jdec, TRUE);
-		jdec.out_color_space = JCS_RGB;
+		jdec.out_color_space = JCS_EXT_RGBA;
 		jpeg_start_decompress(&jdec);
 
 		uint32_t w = jdec.output_width;
 		uint32_t h = jdec.output_height;
-		uint32_t bpp = jdec.output_components; // 3 for JCS_RGB
+		size_t rws = size_t(w) * 4;
 
-		std::vector<uint8_t> pix(size_t(w) * h * bpp);
+		std::vector<uint8_t> pix(rws * h);
 		// pointers to rows; the decoder writes one row per call
 		std::vector<JSAMPROW> rows(h);
 		for (uint32_t y = 0; y < h; y++)
-			rows[y] = pix.data() + size_t(y) * w * bpp;
+			rows[y] = pix.data() + rws * y;
 
 		while (jdec.output_scanline < jdec.output_height)
 			jpeg_read_scanlines(&jdec, rows.data() + jdec.output_scanline,
@@ -194,6 +203,6 @@ public:
 		jpeg_finish_decompress(&jdec);
 		jpeg_destroy_decompress(&jdec);
 
-		return std::shared_ptr<image_t>(new image_t(std::move(pix), w, h, bpp));
+		return std::shared_ptr<image_t>(new image_t(std::move(pix), w, h));
 	}
 };

@@ -1,6 +1,6 @@
 
 project('wf-wallpaper', 'cpp',
-	version: '1.0.0',
+	version: '1.1.0',
 	license: 'MIT',
 	default_options: ['cpp_std=c++20', 'warning_level=2'])
 
