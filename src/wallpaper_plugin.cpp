@@ -10,6 +10,9 @@
 
 class wf::wallpaper::plugin_t : public wf::per_output_plugin_instance_t
 {
+	// keep-alive images for all active workspaces (decoded data for instant switching)
+	// The image_t::_cache, which uses weak_ptrs, will not discard them as long as a strong_ptr exists here.
+	std::vector<std::shared_ptr<image_t>> _wksp;
 	std::vector  <config_t> _cfgs; // list of user workspace configs
 	std::shared_ptr<node_t> _node; // second owner: the stage — the first
 	wf::wl_timer<false>     _timr; // slideshow timer
@@ -54,7 +57,9 @@ private:
 	void reload_config()
 	{ // Slideshow timers are tied to configs — we disable them before recreation.
 		_timr.disconnect();
-		_cfgs.clear();
+		// The num of workspaces may be changed - let's shrink/expand vector for the new grid.
+		_wksp.resize(workspace_count());
+		_cfgs.clear(); // full clearing of old configs
 
 		auto &config = *wf::get_core().config;
 		// 1. Recreate the list of sections from scratch:
@@ -89,22 +94,26 @@ private:
 	{
 		_timr.disconnect();
 
-		auto &conf = config_for(current_index());
-		_node->set_color_and_fill(conf.get_color(), conf.get_sizing(), conf.get_fade());
+		int  index = current_index();
+		auto &conf = config_for(index);
+		int dur_ms = conf.get_fade();
+		_node->set_color_and_fill(conf.get_color(), conf.get_sizing());
 
 		bool shown = false;
 		for (int i = 0; i < conf.imgs_count(); i++)
 		{
 			if (auto img = image_t::load(conf.img_at(t))) {
-				_node->next_frame(std::move(img));
+				_wksp[index] = img;
+				_node->next_frame( img, dur_ms);
 				shown = true;
 				break;
 			}
 			conf.skip_image(); // frame unavailable — phase shifting, trying the next one
 		}
-		if (!shown)
-			_node->drop_frame(); // the entire gallery is unavailable — bg color
-
+		if (!shown) {
+			_wksp[index].reset();
+			_node->drop_frame(dur_ms); // the entire gallery is unavailable — bg color
+		}
 		if (auto rem = conf.time_to_next())
 			_timr.set_timeout((uint32_t)rem * 1000, [this] { apply_ws_style(); });
 	}

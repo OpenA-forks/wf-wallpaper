@@ -7,8 +7,7 @@
 
 class wf::wallpaper::node_t : public wf::scene::node_t
 {
-	// Ping-pong for a fade: _prev — what was there, _cur — what we’re showing
-	std::shared_ptr<texture_t> _prev, _cur;
+	std::shared_ptr<image_t> _shown;
 
 	wf::wl_timer<false> _timer;
 	wf::animation::simple_animation_t _fade;
@@ -16,7 +15,7 @@ class wf::wallpaper::node_t : public wf::scene::node_t
 
 	wf::color_t _color = {0.1, 0.1, 0.1, 1.0};
 	enum sizing _fill  = fill;
-	signed int _dur_ms = 500;
+	texture_t   _ctex;
 
 public:
 	node_t(wf::output_t *out) :
@@ -38,53 +37,46 @@ public:
 		insts.push_back( std::make_unique<render_instance_t>(this, push_damage, out));
 	}
 	// image change + fade
-	void next_frame(std::shared_ptr<image_t> img)
+	void next_frame(const std::shared_ptr<image_t> &img, int fade_duration = 0)
 	{
-		if (_cur && _cur->source() == img) {
-			wf::scene::damage_node(shared_from_this(), get_bounding_box());
-			return;
-		}
-		_prev = std::exchange(_cur, std::make_shared<texture_t>());
-		_cur->upload(std::move(img));
-		_fade.animate(0.0, 1.0);
-		fade_loop();
+		bool fade_loop = fade_duration > 0;
+		if(!_ctex.has_content() || _shown != img) {
+			_ctex.upload(img, fade_loop);
+			_shown = img;
+			if ( fade_loop )
+				_fade.animate(0.0, 1.0);
+		} else
+			fade_loop = false;
+		damage_self(fade_loop);
 	}
 	// nothing to update, only fading.
-	void drop_frame() {
-		if (!_cur) {
-			wf::scene::damage_node(shared_from_this(), get_bounding_box());
-			return;
+	void drop_frame(int fade_duration = 0) {
+		if (_ctex.has_content()) {
+			_ctex.pop_content();
+			if ( fade_duration > 0 )
+				_fade.animate(0.0, 1.0);
 		}
-		_prev = std::exchange(_cur, nullptr);
-		_fade.animate(0.0, 1.0);
-		fade_loop();
+		damage_self(fade_duration > 0);
 	}
 
 	// Style (color/scale) — lightweight fields, updated without page reloads
-	void set_color_and_fill(wf::color_t c, sizing m, int d) {
-		_color = c; _fill = m; _dur_ms = d;
+	void set_color_and_fill(wf::color_t c, sizing m) {
+		_color = c; _fill = m;
 	}
-	void fade_loop()
+	void damage_self(bool fade_loop = false)
 	{
 		wf::scene::damage_node(shared_from_this(), get_bounding_box());
-		if (_fade.running())
-			_timer.set_timeout(16, [this] { fade_loop(); });
+		if (fade_loop)
+			_timer.set_timeout(16, [this] { damage_self(_fade.running()); });
 	}
-	void render_frame(const wf::scene::render_instruction_t &inst)
+	void render_frame(const wf::scene::render_instruction_t &in)
 	{
-		auto& at = inst.target;
-		auto reg = inst.damage;
-		auto fbx = at.geometry;
-
-		inst.pass->add_rect(_color, at, get_bounding_box(), reg);
+		in.pass->add_rect(_color, in.target, get_bounding_box(), in.damage);
 
 		double t = _fade.running() ? _fade.progress() : 1.0;
 		// not loaded, download failed, or invisible — do not draw anything
-		if (_prev && _prev->is_visible() && t < 1.0)
-			inst.pass->add_texture(_prev->texture(), at, _prev->box_sizing(fbx,_fill), reg, 1.0 - t);
-
-		if (_cur && _cur->is_visible() && t > 0.0)
-			inst.pass->add_texture(_cur->texture(), at, _cur->box_sizing(fbx,_fill), reg, t);
+		if (t > 0.0)
+			_ctex.draw(in, _fill, t);
 	}
 
 private:
