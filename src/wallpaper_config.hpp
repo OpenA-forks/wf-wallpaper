@@ -7,21 +7,19 @@
 #include <fstream>
 #include <string>
 #include <vector>
-#include <chrono>
 
 
 class wf::wallpaper::config_t
 {
 	std::string _name;
-	std::chrono::steady_clock::time_point _t0;
+	duration_t _clock;
 
 	std::vector<int>         wsi_list; // workspaces list, empty = wildcard
 	std::vector<std::string> out_list; // wl outputs list, empty = wildcard
 	std::vector<std::string> img_list; // list of images paths
 
 	wf::color_t _color= {0.1, 0.1, 0.1, 1.0};
-	signed int  _fade = 0, _ival = 0;
-	enum sizing _mode = fill;
+	cfg_params_t _d   = DEFAULT_CFG_PARAMS();
 
 public:
 
@@ -30,30 +28,35 @@ public:
 
 	void read_specificitys() {
 
-		wf::option_wrapper_t<std::string> outs, wkspc;
+		std::string outs, wkspc;
 
-		wkspc.load_option(_name +"/workspaces");
-		outs .load_option(_name +"/outputs");
+		wkspc = opt_value<std::string>(_name +"/workspaces", "");
+		outs  = opt_value<std::string>(_name +"/outputs", "");
 
 		parse_number_list(wsi_list, wkspc);
 		parse_string_list(out_list, outs);
 	}
 	void read_appearance() {
 
-		wf::option_wrapper_t<std::string> ph, sm;
-		wf::option_wrapper_t<wf::color_t> bg;
-		wf::option_wrapper_t<int> iv, fd;
+		std::string ph, sm, am;
+		int fd, iv;
 
-		sm.load_option(_name +"/sizing_mode");
-		fd.load_option(_name +"/duration");
-		iv.load_option(_name +"/interval");
-		ph.load_option(_name +"/path");
-		bg.load_option(_name +"/color");
+		sm = opt_value<std::string>(_name +"/sizing_mode", "");
+		am = opt_value<std::string>(_name +"/animation"  , "");
+		ph = opt_value<std::string>(_name +"/path"       , "");
+		fd = opt_value<int>        (_name +"/duration"   , 500);
+		iv = opt_value<int>        (_name +"/interval"   , 0);
 
-		_ival = iv.value(); _color = bg.value();
-		_fade = fd.value();
-		_mode = sm.value() == "stretch" ? sizing::stretch :
-		        sm.value() == "fit"     ? sizing::fit : sizing::fill;
+		_color      = opt_value<wf::color_t>(_name +"/color"         , _color);
+		_d.instant  = opt_value<bool>       (_name +"/instant_switch", false);
+
+		_d.interval = (iv * 1000);
+		_d.duration = (_d.reverse = fd < 0) ? -fd : fd;
+
+		_d.mode = sm == "stretch" ? sizing::stretch :
+		          sm == "fit"     ? sizing::fit     : sizing::fill;
+		_d.anim = am == "sigmoid" ? smooth::sigmoid :
+		          am == "circle"  ? smooth::circle  : smooth::linear;
 
 		std::filesystem::path f(ph);
 		auto ext = f.extension();
@@ -75,23 +78,18 @@ public:
 	int specificity() const {
 		return 2 - (int)wsi_list.empty() - (int)out_list.empty();
 	}
-	auto img_at(std::chrono::steady_clock::time_point _t = std::chrono::steady_clock::now()) const
-	{
+	auto img_at(int el_ms) const {
 		int n = img_list.size();
 		if (n == 0)
 			return std::string("");
-		if (n == 1 || _ival <= 0)
-			return img_list[0];
-		auto el = std::chrono::duration_cast<std::chrono::seconds>(_t - _t0).count();
-		return img_list[el > 0 ? (int)(el / _ival) % n : 0];
+		return img_list[
+			n > 1 && _d.interval > 0 && el_ms > 0 ? (el_ms / _d.interval) % n : 0];
 	}
-	int time_to_next() const {
+	uint32_t remain_to_next(int el_ms) const {
 		int n = img_list.size();
-		if (n <= 1 || _ival <= 0)
+		if (n <= 1 || _d.interval <= 0)
 			return 0;
-		auto now = std::chrono::steady_clock::now();
-		auto rem  = std::chrono::duration_cast<std::chrono::seconds>(now - _t0).count();
-		return _ival - (rem > 0 ? (int)(rem % _ival) : 0);
+		return _d.interval - (el_ms > 0 ? el_ms % _d.interval : 0);
 	}
 	bool matches_workspace(int idx) const {
 		for (auto i : wsi_list) {
@@ -106,14 +104,14 @@ public:
 	}
 	auto get_color () const { return _color; }
 	auto get_name  () const { return _name; }
-	auto get_sizing() const { return _mode; }
-	int  get_fade  () const { return _fade; }
+	auto get_params() const { return _d; }
 	int  imgs_count() const { return img_list.size(); }
-	void set_time  (std::chrono::steady_clock::time_point _t) { _t0 = _t; }
-
+	bool is_instant() const { return _d.instant; }
+	int  time_stamp() { return _clock.elapsed(); }
+	void reset_time() { _clock.time_start(0); }
 	void skip_image() {
-		if (_ival > 0 && !img_list.empty())
-			_t0 -= std::chrono::seconds(_ival); // elapsed increases by an interval → index +1
+		if (_d.interval > 0)
+			_clock.time_back(_d.interval); // elapsed increases by an interval → index +1
 	}
 
 	// "1, 5, 10" → {0, 4, 9}; empty tokens are silently skipped.
@@ -182,6 +180,18 @@ public:
 			if (p.is_relative())
 				p = base / p;
 			files.push_back(p.string());
+		}
+	}
+	// safe options wrappe rvalue loader 
+	template<typename T>
+	static T opt_value(const std::string &name, T def) {
+		try {
+			wf::option_wrapper_t<T> w;
+			w.load_option(name);
+			return w.value();
+		} catch (const std::exception &e) {
+			LOGE("missing read option '[", name, "]' — ", e.what());
+			return def;
 		}
 	}
 };

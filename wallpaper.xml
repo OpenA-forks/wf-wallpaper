@@ -32,10 +32,32 @@
 		</option>
 		<option name="duration" type="int">
 			<_short>Fade duration</_short>
-			<_long>How long the cross-fade between images takes, in milliseconds. Zero switches instantly.</_long>
+			<_long>How long the cross-fade between images takes, in milliseconds. Zero - change instantly. Negative - reversly.</_long>
 			<default>500</default>
-			<min>0</min>
-			<max>3000</max>
+			<min>-32767</min>
+			<max>32767</max>
+		</option>
+		<option name="instant_switch" type="bool">
+			<_short>Instant Switch Workspaces</_short>
+			<_long>Disable smooth background animation across workspace switch</_long>
+			<default>false</default>
+		</option>
+		<option name="animation" type="string">
+			<_short>Animation name</_short>
+			<_long>Set wallpaper fade animation type</_long>
+			<default>linear</default>
+			<desc>
+				<value>linear</value>
+				<_name>Linear</_name>
+			</desc>
+			<desc>
+				<value>circle</value>
+				<_name>Circle</_name>
+			</desc>
+			<desc>
+				<value>sigmoid</value>
+				<_name>Sigmoid</_name>
+			</desc>
 		</option>
 		<option name="sizing_mode" type="string">
 			<_short>Sizing mode</_short>

@@ -23,7 +23,7 @@ class wf::wallpaper::plugin_t : public wf::per_output_plugin_instance_t
 	config_t _default;
 public:
 
-	plugin_t() : _default("") {}
+	plugin_t() : _default("wallpaper") {};
 
 	void init() override {
 		_node = std::make_shared<node_t>(output);
@@ -32,7 +32,7 @@ public:
 			output->node_for_layer(wf::scene::layer::BACKGROUND), _node);
 
 		on_reload     = [this](auto) { reload_config(); };
-		on_ws_changed = [this](auto) { apply_ws_style(); };
+		on_ws_changed = [this](auto) { apply_ws_style(true); };
 
 		reload_config();
 
@@ -83,28 +83,31 @@ private:
 			conf.read_appearance();
 		}
 		// 4. Slideshow start timestamp: one per section; all its tables are synchronized
-		auto now = std::chrono::steady_clock::now();
+		_default.read_appearance();
 		for(auto &conf : _cfgs) {
-			conf.set_time(now);
+			conf.reset_time();
 		}
-		apply_ws_style(now);
+		apply_ws_style(true);
 	}
 	// The style (color/scale) is tied to the current workspace configuration.
-	void apply_ws_style(std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now())
+	void apply_ws_style(bool instant = false)
 	{
 		_timr.disconnect();
 
 		int  index = current_index();
 		auto &conf = config_for(index);
-		int dur_ms = conf.get_fade();
-		_node->set_color_and_fill(conf.get_color(), conf.get_sizing());
+		auto param = conf.get_params();
+		if (instant && _default.is_instant())
+			param.duration = 0;
+		_node->set_color_and_fill(conf.get_color(), param);
 
 		bool shown = false;
 		for (int i = 0; i < conf.imgs_count(); i++)
 		{
-			if (auto img = image_t::load(conf.img_at(t))) {
+			auto el_ms = conf.time_stamp();
+			if (auto img = image_t::load(conf.img_at(el_ms))) {
 				_wksp[index] = img;
-				_node->next_frame( img, dur_ms);
+				_node->next_frame(img);
 				shown = true;
 				break;
 			}
@@ -112,10 +115,11 @@ private:
 		}
 		if (!shown) {
 			_wksp[index].reset();
-			_node->drop_frame(dur_ms); // the entire gallery is unavailable — bg color
+			_node->drop_frame(); // the entire gallery is unavailable — bg color
 		}
-		if (auto rem = conf.time_to_next())
-			_timr.set_timeout((uint32_t)rem * 1000, [this] { apply_ws_style(); });
+		if (uint32_t rem = conf.remain_to_next(conf.time_stamp()))
+			_timr.set_timeout(rem, [this] { apply_ws_style(); });
+		LOGD("[wallpaper] ival=", param.interval, " duration=", param.duration, " shown=", shown);
 	}
 	auto config_for(int idx) -> config_t& {
 		for (auto &conf : _cfgs) { // the list is already sorted by specificity
