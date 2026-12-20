@@ -44,7 +44,7 @@ public:
 			_ctex.upload(img, fade_loop);
 			_shown = img;
 			if ( fade_loop )
-				_fade.time_start(_cfg.duration);
+				_fade.restart();
 		} else
 			fade_loop = false;
 		damage_self(fade_loop);
@@ -54,7 +54,7 @@ public:
 		if (_ctex.has_content()) {
 			_ctex.pop_content();
 			if (_cfg.duration > 0)
-				_fade.time_start(_cfg.duration);
+				_fade.restart();
 		}
 		damage_self(_cfg.duration > 0);
 	}
@@ -67,13 +67,13 @@ public:
 	{
 		wf::scene::damage_node(shared_from_this(), get_bounding_box());
 		if (fade_loop)
-			_timer.set_timeout(16, [this] { damage_self(_fade.is_running()); });
+			_timer.set_timeout(16, [this] { damage_self(_fade.is_running(_cfg.duration)); });
 	}
 	void render_frame(const wf::scene::render_instruction_t &in)
 	{
 		in.pass->add_rect(_color, in.target, get_bounding_box(), in.damage);
 
-		double t = _fade.progress();
+		double t = _fade.progress(_cfg.duration);
 
 		switch(_cfg.anim) {
 		  case smooth::linear : t = wf::animation::smoothing::linear (t); break;

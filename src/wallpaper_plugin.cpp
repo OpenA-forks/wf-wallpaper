@@ -19,11 +19,10 @@ class wf::wallpaper::plugin_t : public wf::per_output_plugin_instance_t
 	// callback handlers
 	wf::signal::connection_t<wf::workspace_changed_signal> on_ws_changed;
 	wf::signal::connection_t<wf::reload_config_signal>     on_reload;
-	// default config stub
-	config_t _default;
+	// ~~
 public:
 
-	plugin_t() : _default("wallpaper") {};
+	plugin_t() {};
 
 	void init() override {
 		_node = std::make_shared<node_t>(output);
@@ -61,6 +60,7 @@ private:
 		_wksp.resize(workspace_count());
 		_cfgs.clear(); // full clearing of old configs
 
+		auto out_name = output->to_string();
 		auto &config = *wf::get_core().config;
 		// 1. Recreate the list of sections from scratch:
 		// value snapshots must capture file edits;
@@ -68,8 +68,11 @@ private:
 		for(auto &sec : config.get_all_sections()) {
 			auto name = sec->get_name();
 			if (name.compare(0, 10, "wallpaper:") == 0) {
-				auto &conf = _cfgs.emplace_back(name);
-				conf.read_specificitys();
+				auto &conf = _cfgs.emplace_back();
+				if (conf.read_specificitys(name, out_name))
+					conf.read_appearance(name);
+				else
+					_cfgs.pop_back();
 			}
 		}
 		// 2. Order: specific entries first, with wildcards acting as a fallback;
@@ -78,12 +81,11 @@ private:
 		std::stable_sort(_cfgs.begin(), _cfgs.end(), [](auto &a, auto &b) {
 			return a.specificity() > b.specificity();
 		});
-		// 3. Finish: reading the images list and styling from the config.
-		for(auto &conf : _cfgs) {
-			conf.read_appearance();
-		}
+		// 3. Default — at the end; it fails validation by design (both axes are empty)
+		auto &def = _cfgs.emplace_back();
+		def.read_appearance("wallpaper");
+		def.reset_time();
 		// 4. Slideshow start timestamp: one per section; all its tables are synchronized
-		_default.read_appearance();
 		for(auto &conf : _cfgs) {
 			conf.reset_time();
 		}
@@ -97,9 +99,11 @@ private:
 		int  index = current_index();
 		auto &conf = config_for(index);
 		auto param = conf.get_params();
-		if (instant && _default.is_instant())
+		if (instant && _cfgs.back().has_instant_switch())
 			param.duration = 0;
-		_node->set_color_and_fill(conf.get_color(), param);
+		if (_node) // node may be destroyed by fini
+			_node->set_color_and_fill(conf.get_color(), param);
+		else return;
 
 		bool shown = false;
 		for (int i = 0; i < conf.imgs_count(); i++)
@@ -123,11 +127,10 @@ private:
 	}
 	auto config_for(int idx) -> config_t& {
 		for (auto &conf : _cfgs) { // the list is already sorted by specificity
-			if (conf.matches_output(output->to_string()) &&
-				conf.matches_workspace(idx))
+			if (conf.has_workspace(idx))
 				return conf;
 		}
-		return _default;
+		return _cfgs.back();
 	}
 };
 
