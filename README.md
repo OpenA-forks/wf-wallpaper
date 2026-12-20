@@ -27,9 +27,15 @@ wf-wallpaper uses the dynamic object support in wf-config.
 
 You have to create sections named `wallpaper:namespace`:
 
-```
+```ini
 plugins = wallpaper ...
 
+# Global setting; no workspace or output intended here
+[wallpaper]
+color = \#434343ff
+instant_switch = true            # ignoring fade effect when switching workspaces
+
+# Specificity settings; at least one workspace or output be defined here
 [wallpaper:green]
 color = \#1faa4dff                # bg fill (hex format) + transparent image
 path = /path/to/wallpapers/logo.png
