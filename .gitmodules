@@ -1,3 +1,0 @@
-[submodule "src/lodepng"]
-	path = src/lodepng
-	url = https://github.com/lvandeve/lodepng
