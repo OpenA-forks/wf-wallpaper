@@ -9,7 +9,7 @@ This plugin is a simplified design of [valpackett/wf-wallpaper](https://codeberg
 - Can do fit, fill, stretch sizing
 
 #### Image formats
-- integrated support for **PNG** or **BMP** files with alpha channel
+- integrated support for **PNG**, **TGA** or **BMP** files with alpha channel
 - external **JPEG** support via the `libjpeg` (`libjpeg-turbo`, `mozjpeg`, etc.)
 - list of images in **TXT** format, with relative or full paths
 
@@ -53,23 +53,32 @@ interval = 180                   # 3 minutes update interval
 ```
 ## Building & testing
 Dependencies:
-```
-sudo apt install pkg-config wayfire-dev libjpeg-dev
+```sh
+sudo apt install pkg-config wayfire-dev libjpeg-dev pixman-dev libdrm-dev
 ```
 Alternative way:
+```sh
+git clone --recursive https://gitlab.freedesktop.org/pixman/pixman.git -b pixman-0.46.4
+git clone --recursive https://gitlab.freedesktop.org/mesa/drm.git -b libdrm-2.4.134
 ```
-git clone --recursive https://github.com/WayfireWM/wayfire -b v0.10.1
-cd wayfire/
-meson setup build --prefix=/opt/wayfire10_1 -Duse_system_wlroots=disabled -Duse_system_wfconfig=disabled -Dbuildtype=release
+configure **drm** and **pixman** with:
+```sh
+meson setup build --prefix=/opt/wayfire11_0 -Dbuildtype=release
 ninja -C build install
 ```
-before building a plugin remove `wayfire-dev` package and add to environment:
-`export PKG_CONFIG_PATH=/opt/wayfire10_1/lib/x86_64-linux-gnu/pkgconfig:$PKG_CONFIG_PATH`
-
-Prepare project:
+building **wayfire**
+```sh
+export PKG_CONFIG_PATH='/opt/wayfire11_0/lib/x86_64-linux-gnu/pkgconfig'
+git clone --recursive https://github.com/WayfireWM/wayfire -b v0.11.0
+cd wayfire/
+meson setup build --prefix=/opt/wayfire11_0 -Duse_system_wlroots=disabled -Duse_system_wfconfig=disabled -Dbuildtype=release
+ninja -C build install
 ```
-cd /path/to/wf-wallpaper
-meson setup build --prefix=$HOME/.local -Dplugindir="$HOME/.local/share/wayfire/plugins"
+prepare **wf-wallpaper**
+```sh
+git clone https://github.com/OpenA-forks/wf-wallpaper
+cd wf-wallpaper/
+meson setup build --prefix=/opt/wayfire11_0
 ninja -C build install
 ```
 
@@ -77,3 +86,5 @@ ninja -C build install
 
 `-Dplugindir` and `-Dmetadatadir` specify an user defined installation path for files, ignoring the prefix.
 Use these in conjunction with `WAYFIRE_PLUGIN_PATH` and `WAYFIRE_PLUGIN_XML_PATH` env variables so that Wayfire can load the plugin.
+
+check `meson_options.txt` for more options.
