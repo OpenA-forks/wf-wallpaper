@@ -4655,7 +4655,7 @@ static unsigned unfilterScanline(unsigned char* recon, const unsigned char* scan
   return 0;
 }
 
-static unsigned unfilter(unsigned char* out, const unsigned char* in, unsigned w, unsigned h, unsigned bpp) {
+static unsigned unfilter(unsigned char* out, const unsigned char* in, unsigned w, unsigned h, unsigned bpp, size_t out_stride = 0) {
   /*
   For PNG filter method 0
   this function unfilters a single image (e.g. without interlacing this is called once, with Adam7 seven times)
@@ -4672,8 +4672,10 @@ static unsigned unfilter(unsigned char* out, const unsigned char* in, unsigned w
   /*the width of a scanline in bytes, not including the filter type*/
   size_t linebytes = lodepng_get_raw_size_idat(w, 1, bpp) - 1u;
 
+  if (!out_stride) out_stride = linebytes;
+
   for(y = 0; y < h; ++y) {
-    size_t outindex = linebytes * y;
+    size_t outindex = out_stride * y; /* ← PATCH: было linebytes * y */
     size_t inindex = (1 + linebytes) * y; /*the extra filterbyte added to each row*/
     unsigned char filterType = in[inindex];
 
@@ -5527,6 +5529,119 @@ static void decodeGeneric(unsigned char** out, unsigned* w, unsigned* h,
     state->error = postProcessScanlines(*out, scanlines, *w, *h, &state->info_png);
   }
   lodepng_free(scanlines);
+}
+
+/*PATCH: direct RGBA8 decoder.*/
+unsigned lodepng_decode_rgba8_direct(LodePNGState* state,
+                                     unsigned char* dst, size_t dst_stride,
+                                     unsigned w, unsigned h,
+                                     const unsigned char* in, size_t insize) {
+  unsigned err = 0;
+  unsigned char *tmp = NULL, *scanlines = NULL;
+  size_t idatsize = 0, rowbytes = size_t(w) * 4, outsize;
+
+  if(!dst || !dst_stride || dst_stride < rowbytes)
+    return 201;
+  //idat: верхняя граница — размер входа, как в decodeGeneric
+  if(!(tmp = (unsigned char*)lodepng_malloc(insize)))
+    return 83;
+  // первый чанк после заголовка — caller валидировал его inspect'ом
+  for (const unsigned char *data, *chunk = &in[33]; !err; chunk = lodepng_chunk_next_const(chunk, in + insize))
+  {
+    size_t pos = (size_t)(chunk - in);
+
+    if(pos + 12 > insize) {
+      err = 202; break;
+    }
+    unsigned chunkLength = lodepng_chunk_length(chunk);
+    if(chunkLength > 2147483647u ||
+       pos + (size_t)chunkLength + 12 > insize ||
+       pos + (size_t)chunkLength + 12 < pos) {
+       err = 202; break;
+    }
+    data = lodepng_chunk_data_const(chunk);
+
+    if(lodepng_chunk_type_equals(chunk, "IDAT")) {
+      if (!lodepng_addofl(idatsize, chunkLength, &outsize) || outsize > insize) {
+        lodepng_memcpy(tmp + idatsize, data, chunkLength);
+        idatsize += chunkLength;
+      } else err = 203;
+    } else if(lodepng_chunk_type_equals(chunk, "IEND")) {
+      break;
+    } else if(lodepng_chunk_type_equals(chunk, "PLTE")) {
+      /*palette chunk (PLTE)*/
+      err = readChunk_PLTE(&state->info_png.color, data, chunkLength);
+    } else if(lodepng_chunk_type_equals(chunk, "tRNS")) {
+      /*palette transparency chunk (tRNS).*/
+      err = readChunk_tRNS(&state->info_png.color, data, chunkLength);
+    } else if(!lodepng_chunk_ancillary(chunk)) {
+      err = 69; /*неизвестный critical-чанк — фолбэк выдаст каноничную ошибку*/
+    } else {
+      err = (unsigned)-1;
+    }
+    if(!err || err == (unsigned)-1) {
+      err = lodepng_chunk_check_crc(chunk) ? 57 : 0;
+    }
+  }
+  if(!err) {
+    /*predict output size, to allocate exact size for output buffer to avoid more dynamic allocation.
+    If the decompressed size does not match the prediction, the image must be corrupt.*/
+    unsigned bpp = lodepng_get_bpp(&state->info_png.color);
+    size_t expected_size = 0, scanlines_size = 0;
+    if(state->info_png.interlace_method == 0) {
+      expected_size = lodepng_get_raw_size_idat(w, h, bpp);
+    } else {
+      /*Adam-7 interlaced: expected size is the sum of the 7 sub-images sizes*/
+      expected_size += lodepng_get_raw_size_idat((w + 7) >> 3, (h + 7) >> 3, bpp);
+      if(w > 4) expected_size += lodepng_get_raw_size_idat((w + 3) >> 3, (h + 7) >> 3, bpp);
+      expected_size += lodepng_get_raw_size_idat((w + 3) >> 2, (h + 3) >> 3, bpp);
+      if(w > 2) expected_size += lodepng_get_raw_size_idat((w + 1) >> 2, (h + 3) >> 2, bpp);
+      expected_size += lodepng_get_raw_size_idat((w + 1) >> 1, (h + 1) >> 2, bpp);
+      if(w > 1) expected_size += lodepng_get_raw_size_idat((w + 0) >> 1, (h + 1) >> 1, bpp);
+      expected_size += lodepng_get_raw_size_idat((w + 0), (h + 0) >> 1, bpp);
+    }
+    err = zlib_decompress(&scanlines, &scanlines_size, expected_size,
+                          tmp, idatsize, &state->decoder.zlibsettings);
+    if(!err && scanlines_size != expected_size) err = 91;
+  }
+  lodepng_free(tmp); tmp = NULL;
+
+  if(!err) {
+    unsigned bpp = lodepng_get_bpp(&state->info_png.color);
+
+    if (state->info_png.interlace_method == 0 && bpp == 32) {
+      //fast path: unfilter сразу в wlr-буфер, temp не нужен вовсе
+      err = unfilter(dst, scanlines, w, h, 32, dst_stride);
+    } else {
+      outsize = lodepng_get_raw_size(w, h, &state->info_png.color);
+      if((tmp = (unsigned char*)lodepng_malloc(outsize))) {
+        lodepng_memset(tmp, 0, outsize); // обязателен: хвостовые биты при bitdepth < 8
+        err = postProcessScanlines(tmp, scanlines, w, h, &state->info_png);
+      } else {
+        err = 83;
+      }
+    }
+  }
+  lodepng_free(scanlines);
+
+  if(!err && tmp) {
+    if(state->info_png.color.colortype == LCT_PALETTE && !state->info_png.color.palette) {
+      err = 106; /*палитра не прочитана — getPixelColorsRGBA8 разыменовал бы null*/
+    } else {
+      size_t rowbytes = lodepng_get_raw_size(w, 1, &state->info_png.color);
+      for(unsigned y = 0; y < h; y++) {
+        unsigned char* outrow = dst + dst_stride * y;
+        const unsigned char* inrow = tmp + rowbytes * y;
+
+        if(state->info_png.color.colortype == LCT_RGBA && state->info_png.color.bitdepth == 8)
+          lodepng_memcpy(outrow, inrow, rowbytes); /*fast path: как в convert при равных режимах*/
+        else
+          getPixelColorsRGBA8(outrow, w, inrow, &state->info_png.color);
+      }
+    }
+    lodepng_free(tmp);
+  }
+  return err;
 }
 
 unsigned lodepng_decode(unsigned char** out, unsigned* w, unsigned* h,

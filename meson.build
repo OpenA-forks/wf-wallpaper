@@ -7,17 +7,23 @@ project('wf-wallpaper', 'cpp',
 cc = meson.get_compiler('cpp')
 
 wayfire = dependency('wayfire', version: '>=0.10.0')
-wlroots = dependency('wlroots-0.19')
+wlroots = dependency('wlroots-0.20')
 libjpeg = dependency('libjpeg', required: true)
 
-src_list = ['src/wallpaper_plugin.cpp', 'src/lodepng/lodepng.cpp']
+src_list = ['src/wallpaper_plugin.cpp', 'src/lodepng.cpp']
+cf_flags = [
+	'-DLODEPNG_NO_COMPILE_ENCODER',
+	'-DLODEPNG_NO_COMPILE_ANCILLARY_CHUNKS',
+	'-DLODEPNG_NO_COMPILE_DISK'
+]
+if get_option('use_wlr_buffer')
+	cf_flags += '-DIMAGE_USE_WLR_BUFFER'
+endif
 
-have_jpeg = libjpeg.found() and cc.has_header('jpeglib.h')
-
-cdata = configuration_data()
-cdata.set('HAVE_LIBJPEG', have_jpeg)
-configure_file(output: 'config.h', configuration: cdata)
-add_project_arguments('-DHAVE_CONFIG_H', language: 'cpp')
+if libjpeg.found() and cc.has_header('jpeglib.h')
+	cf_flags += '-DHAVE_LIBJPEG'
+endif
+add_project_arguments(cf_flags, language: 'cpp')
 
 # take the system path from wayfire.pc — it’s an absolute path, as known to the installed Wayfire.
 sys_metadir = wayfire.get_variable(pkgconfig: 'metadatadir')

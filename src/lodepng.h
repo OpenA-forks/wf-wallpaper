@@ -985,6 +985,16 @@ unsigned lodepng_decode(unsigned char** out, unsigned* w, unsigned* h,
                         LodePNGState* state,
                         const unsigned char* in, size_t insize);
 
+/*PATCH: direct RGBA8 decoder. Caller must have run lodepng_inspect on the same
+state and verified the image is 8-bit RGBA non-interlaced; w/h come from that
+inspect and are not modified here. Returns 202 for anything outside the fast
+path: caller should fall back to lodepng_decode + row-wise copy.
+dst is written only on success (no memset).*/
+unsigned lodepng_decode_rgba8_direct(LodePNGState* state,
+                                     unsigned char* dst, size_t dst_stride,
+                                     unsigned w, unsigned h,
+                                     const unsigned char* in, size_t insize);
+
 /*
 Read the PNG header, but not the actual data. This returns only the information
 that is in the IHDR chunk of the PNG, such as width, height and color type. The
