@@ -1,4 +1,4 @@
-// wayfire_wallpaper.cpp
+// wallpaper_plugin.cpp
 
 #define WAYFIRE_PLUGIN
 

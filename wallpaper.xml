@@ -59,7 +59,7 @@
 				<_name>Sigmoid</_name>
 			</desc>
 		</option>
-		<option name="sizing_mode" type="string">
+		<option name="sizing" type="string">
 			<_short>Sizing mode</_short>
 			<_long>How to match the image to the screen</_long>
 			<default>fill</default>

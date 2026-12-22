@@ -47,7 +47,7 @@ public:
 		std::string ph, sm, am;
 		int fd, iv;
 
-		sm = opt_value<std::string>(sec_name +"/sizing_mode", "");
+		sm = opt_value<std::string>(sec_name +"/sizing"     , "");
 		am = opt_value<std::string>(sec_name +"/animation"  , "");
 		ph = opt_value<std::string>(sec_name +"/path"       , "");
 		fd = opt_value<int>        (sec_name +"/duration"   , 500);
@@ -66,7 +66,7 @@ public:
 
 		if (!ph.empty()) {
 			if (auto it = list_map.find(ph); it != list_map.end())
-				_img = it->second; // этот список уже читали в этом reload — переиспользуем
+				_img = it->second; // This list has already been read during this reload — let’s reuse it.
 			else
 				add_images_path(ph);
 		}
