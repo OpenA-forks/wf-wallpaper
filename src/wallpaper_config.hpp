@@ -7,16 +7,18 @@
 #include <fstream>
 #include <string>
 #include <vector>
-
+#include <array>
 
 class wf::wallpaper::config_t
 {
 	part_pos_t _img{0,0}, _wsi{0,0};
 	duration_t _clock;
 
-	static inline std::vector<int>         wsi_list; // workspaces list, empty = wildcard
+	std::string _outs;
+	std::array<uint16_t, 20> wsi_list{}; // workspaces list
+
 	static inline std::vector<std::string> img_list; // list of images paths
-	static inline std::unordered_map<std::string, part_pos_t> list_map;
+	static inline std::vector<part_pos_t>  list_idx;
 
 	wf::color_t _color= {0.1, 0.1, 0.1, 1.0};
 	cfg_params_t _d   = DEFAULT_CFG_PARAMS();
@@ -25,21 +27,16 @@ public:
 
 	config_t() {};
 
-	bool read_specificitys(const std::string &sec_name, const std::string &out_name)
+	bool read_specificitys(const std::string &sec_name)
 	{
 		auto wksp = opt_value<std::string>(sec_name +"/workspaces", "");
 		auto outs = opt_value<std::string>(sec_name +"/outputs"   , "");
 
-		switch(match_output_name(out_name, outs)) {
-		case match_item::found:
-			_d.hook_output = true;
-		  [[fallthrough]]; // found implies: parse workspaces too (may be empty)
-		case match_item::empty:
-			_wsi.index = wsi_list.size();
+		if (!outs.empty() && match_item::empty != match_output_name("-", outs))
+			_outs = outs;
+		if (!wksp.empty())
 			_wsi.count = parse_number_list(wsi_list, wksp);
-		case match_item::none:
-			break;
-		}
+
 		return specificity() > 0;
 	}
 	void read_appearance(const std::string &sec_name)
@@ -64,33 +61,36 @@ public:
 		_d.anim = am == "sigmoid" ? smooth::sigmoid :
 		          am == "circle"  ? smooth::circle  : smooth::linear;
 
-		if (!ph.empty()) {
-			if (auto it = list_map.find(ph); it != list_map.end())
-				_img = it->second; // This list has already been read during this reload — let’s reuse it.
-			else
-				add_images_path(ph);
-		}
+		if (!ph.empty())
+			add_images_path(ph);
 	}
 	void add_images_path(const std::string &path)
 	{
 		std::filesystem::path f(path);
 		auto len = (uint16_t)img_list.size();
 		auto ext = f.extension();
+		auto key = f.string();
 
+		int i = part_pos_t{0,len}.index_of(img_list, key);
+		if (i >= 0) {
+			_img = list_idx.at(i);
+		} else
 		if (ext == ".txt") { // Рarse the lists once, thereafter, we only perform lookups.
 			if((_img.count = read_files_list(img_list, f))) {
 				_img.index = len;
-				list_map[path] = _img;
+				for (i = 0; i < _img.count; i++)
+					list_idx.push_back({uint16_t(len+i),1});
+				img_list.push_back(key);
+				list_idx.push_back(_img);
 			}
 		} else if (
 			ext == ".png" || 
 			ext == ".jpg" || ext == ".jpeg" ||
-			ext == ".bmp"
+			ext == ".bmp" || ext == ".tga"
 		) {
-			int i = part_pos_t{0,len}.index_of(img_list, f.string());
-			if (i == -1)
-				img_list.push_back(f.string());
-			_img.index = i == -1 ? len : i;
+			img_list.push_back(key);
+			list_idx.push_back({len,1});
+			_img.index = len;
 			_img.count = 1;
 		} else
 			LOGE("unsupported image file: ", f);
@@ -100,7 +100,7 @@ public:
  	* 1 — one axis (the other is unrestricted),
 	* 0 — none (invalid section). */
 	int specificity() const {
-		return 2 - !_wsi.count - !_d.hook_output;
+		return 2 - !_wsi.count - !_outs.size();
 	}
 	auto img_at(int el_ms) const {
 		int n = _img.count, i = _img.index, d =_d.interval;
@@ -115,6 +115,9 @@ public:
 			return 0;
 		return d - (el_ms > 0 ? el_ms % d : 0);
 	}
+	bool match_output(const std::string &out) const {
+		return !_outs.size() || match_item::found == match_output_name(_outs, out);
+	}
 	bool has_workspace(int idx) const {
 		return !_wsi.count || -1 != _wsi.index_of(wsi_list, idx);
 	}
@@ -123,6 +126,7 @@ public:
 	}
 	auto get_color () const { return _color; }
 	auto get_params() const { return _d; }
+	int  gallery_id() const { return (int)_img.index + (_img.count > 1 ? _img.count : 0); }
 	int  imgs_count() const { return _img.count; }
 	int  time_stamp() { return _clock.elapsed(); }
 	void reset_time() { /*~~*/ _clock.restart(); }
@@ -132,20 +136,24 @@ public:
 	}
 
 	// "1, 5, 10" → {0, 4, 9}; empty tokens are silently skipped.
-	static int parse_number_list(std::vector<int> &list, const std::string &opt)
+	template<typename T>
+	static size_t parse_number_list(T &list, const std::string &opt)
 	{
-		int n = 0; size_t start = 0;
+		size_t start = 0, n = 0;
 		while (start <= opt.size()) {
+			if (n >= list.size()) {
+				LOGE("workspace list truncated at 20 entries");
+				break;
+			}
 			size_t end = opt.find(',', start);
 			auto tok = opt.substr(start, end == std::string::npos ? end : end - start);
 			if (!tok.empty()) {
 				auto val = wf::option_type::from_string<int>(tok);
 				int num = val ? val.value() - 1 : -1;
 				if (num < 0) {
-					LOGE("[wallpaper/config] invalid workspace number \"", tok, "\" ignored");
+					LOGE("invalid workspace number \"", tok, "\" ignored");
 				} else {
-					list.push_back(num);
-					n++;
+					list[n++] = num;
 				}
 			}
 			if (end == std::string::npos)

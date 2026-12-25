@@ -9,7 +9,7 @@ class wf::wallpaper::node_t : public wf::scene::node_t
 {
 	std::shared_ptr<image_t> _shown;
 
-	wf::wl_timer<false> _timer;
+	wf::wl_timer<false> _timer, _slide;
 	cfg_params_t  _cfg;
 	wf::output_t *_out;
 
@@ -23,7 +23,20 @@ public:
 		DEFAULT_CFG_PARAMS(_cfg),
 		_out (out)
 	{}
+	wf::signal::connection_t<wf::workspace_changed_signal> on_ws_changed;
 
+	std::string get_output_name() const {
+		return _out->to_string();
+	}
+	int workspace_count() {
+		auto grid = _out->wset()->get_workspace_grid_size();
+		return grid.width * grid.height;
+	}
+	int current_index() {
+		auto ws   = _out->wset()->get_current_workspace();
+		auto grid = _out->wset()->get_workspace_grid_size();
+		return ws.x + grid.width * ws.y;
+	}
 	std::string stringify() const override { return "wallpaper"; }
 
 	wf::geometry_t get_bounding_box() override {
@@ -63,6 +76,13 @@ public:
 	void set_color_and_fill(wf::color_t c, cfg_params_t o) {
 		_color = c; _cfg = o;
 	}
+	// Slideshow timer
+	std::function<void()> on_timeout;
+
+	void slideshow_stop ()            { _slide.disconnect(); }
+	void slideshow_start(uint32_t ms) { _slide.set_timeout(ms, on_timeout); }
+
+private:
 	void damage_self(bool fade_loop = false)
 	{
 		wf::scene::damage_node(shared_from_this(), get_bounding_box());
@@ -82,8 +102,6 @@ public:
 		}
 		_ctex.draw(in, _cfg.mode, t);
 	}
-
-private:
 
 	class render_instance_t : public wf::scene::simple_render_instance_t<node_t>
 	{

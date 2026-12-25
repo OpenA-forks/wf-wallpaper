@@ -40,6 +40,7 @@ namespace wf::wallpaper
 
 	using clock = std::chrono::steady_clock;
 
+	enum ws_status  { init, change, update };
 	enum match_item { empty, none, found };
 	enum smooth { linear, circle, sigmoid };
 	enum sizing { fill, fit, stretch };
@@ -74,8 +75,8 @@ public:
 struct wf::wallpaper::part_pos_t {
 	uint16_t index, count;
 
-	template<typename T>
-	int index_of(const std::vector<T> &list, const T &val) const {
+	template<typename A, typename T>
+	int index_of(const A &list, const T &val) const {
 		for (int i = 0; i < count; i++)
 			if (list[index + i] == val)
 				return i;
