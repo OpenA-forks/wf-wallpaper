@@ -150,7 +150,7 @@ public:
 			bool is_bmp = (buf[0] == 'B' && buf[1] == 'M');
 			if ( is_bmp || (// TGA
 				(buf[1] == 0 || buf[1] == 1) && // cmap=[0-1], type=[0-11],32,33
-				(buf[2] == 32|| buf[2] == 33 || (buf[2] >= 0 && buf[2] <= 11))))
+				(buf[2] == 32|| buf[2] == 33 || buf[2] <= 11)))
 			 return raw_decode(buf, is_bmp);
 		}
 		return nullptr;
