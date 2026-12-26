@@ -1,4 +1,7 @@
-// wallpaper_config.hpp
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 OpenA git@github.com:OpenA
+ */
 #pragma once
 
 #include "wallpaper_def.hpp"

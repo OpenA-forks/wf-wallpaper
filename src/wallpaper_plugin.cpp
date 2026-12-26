@@ -1,6 +1,7 @@
-// wallpaper_plugin.cpp
-
-#define WAYFIRE_PLUGIN
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 OpenA git@github.com:OpenA
+ */
 
 #include "wallpaper_def.hpp"
 #include "wallpaper_node.hpp"

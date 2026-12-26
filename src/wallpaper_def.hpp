@@ -1,4 +1,7 @@
-// wallpaper_def.hpp
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 OpenA git@github.com:OpenA
+ */
 #pragma once
 
 #define WAYFIRE_PLUGIN
