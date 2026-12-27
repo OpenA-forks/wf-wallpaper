@@ -88,7 +88,9 @@ public:
 			}
 		} else if (
 			ext == ".png" || 
+#ifdef HAVE_LIBJPEG
 			ext == ".jpg" || ext == ".jpeg" ||
+#endif
 			ext == ".bmp" || ext == ".tga"
 		) {
 			img_list.push_back(key);

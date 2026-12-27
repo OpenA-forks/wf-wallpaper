@@ -18,8 +18,6 @@ extern "C" {
 #include <wlr/render/allocator.h>
 #include <wlr/render/drm_format_set.h>
 
-//#define IMAGE_USE_WLR_BUFFER
-
 #ifdef IMAGE_USE_WLR_BUFFER
 # define ERR_DATA_T "wlr-buffer"
 # define DEL_BUF_DATA(_B) \
@@ -294,6 +292,7 @@ public:
 
 	static auto jpg_decode(const std::vector<uint8_t> &src) -> std::shared_ptr<image_t>
 	{
+#ifdef HAVE_LIBJPEG
 		jpeg_error_mgr djerr;
 		jpeg_decompress_struct jdec;
 
@@ -354,5 +353,9 @@ public:
 				END_RW_BUF(img, pix);
 			return nullptr;
 		}
+#else
+		LOGW("the plugin was built without libjpeg support");
+		return nullptr;
+#endif
 	}
 };

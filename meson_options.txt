@@ -7,3 +7,6 @@ option('metadatadir', type: 'string', value: '',
 
 option('use_wlr_buffer', type: 'boolean', value: false,
 	description: 'Store decoded images as wlr_buffer allocated by the compositor allocator instead of a plain pixel array in RAM. With GBM allocators the pixels live in GPU-shared memory, enabling zero-copy texture import (wlr_texture_from_buffer); without it, pixels are kept in RAM and textures are created per-upload via wlr_texture_from_pixels. Useful to cut VRAM usage on low-memory GPUs.')
+
+option('jpeg', type: 'feature', value: 'enabled',
+	description: 'JPEG wallpaper support (libjpeg)')
